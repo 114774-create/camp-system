@@ -14,6 +14,21 @@ export interface ReportProps {
 export const byClassNo = (a: Student, b: Student) => +a.classCode - +b.classCode || a.no - b.no
 export const clsName = (c: string) => `${['', '一', '二', '三', '四', '五', '六'][Math.floor(+c / 100)]}年甲班`
 
+/** 營隊最早開課日（dates 最小值）；無日期時回空字串 */
+export const earliestCampDate = (c: Pick<Camp, 'dates'>) =>
+  c.dates.length ? [...c.dates].sort()[0]! : ''
+
+/**
+ * 全站營隊排序：最早開課日 → 每日開始時間 → id（時間正序，越近越前面／越左邊）
+ */
+export const byCampSchedule = (a: Camp, b: Camp) =>
+  earliestCampDate(a).localeCompare(earliestCampDate(b))
+  || a.start_time.localeCompare(b.start_time)
+  || a.id.localeCompare(b.id)
+
+export const sortCampsBySchedule = <T extends Camp>(camps: readonly T[]): T[] =>
+  [...camps].sort(byCampSchedule)
+
 export const campLabel = (c: Camp, locale: Locale = 'zh-TW') => {
   const name = campDisplayName(c, locale)
   return c.attendance_mode === 'single_day_choice'

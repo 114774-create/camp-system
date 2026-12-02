@@ -68,11 +68,13 @@ describe('render smoke', () => {
     const html = wrap(<CampForm initial={{ ...camp, attendance_mode: 'single_day_choice', group_id: 'g', dates: ['2026-12-05'] }} onSave={() => {}} onCancel={() => {}} />)
     expect(html).toContain('每一場次人數上限'); expect(html).toContain('儲存後將建立 1 個場次')
   })
-  it('通知單：上半留存、裁切線在簽收回條上方', () => {
+  it('通知單：上半留存、裁切線在簽收回條上方，並含 A5 對半裁切參考線', () => {
     const html = wrap(<R3Notice students={[s1]} camps={[camp]} regs={regs.slice(0, 1)} profiles={[]} />)
     expect(html).toContain('以上資料請家長留存'); expect(html).toContain('沿虛線剪下')
     expect(html.indexOf('以上資料請家長留存')).toBeLessThan(html.indexOf('沿虛線剪下'))
     expect(html.indexOf('沿虛線剪下')).toBeLessThan(html.indexOf('家長簽收回條'))
+    expect(html).toContain('A5 對半裁切參考線')
+    expect(html).toContain('notice-a5')
   })
   it('聯絡人頁：電話格式提示與「清空所有聯絡人」按鈕', () => {
     const html = wrap(<ContactsPage student={s1} sessionPassword="" onSave={async () => ({ success: true } as any)}

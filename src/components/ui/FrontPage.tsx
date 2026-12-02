@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { AlertCircle, IdCard, LogOut, Sparkles, Ticket, UserRound } from 'lucide-react'
 import { Camp, Registration, ResetPasswordResult, Student, StudentProfileView, PublicSettings } from '../../types'
 import { BtnKind, buttonState, canCancelOrEnroll, GRADUATE_MESSAGE, isSummerCamp, md, validateRegistration, VResult } from '../../lib/validate'
-import { campLabel, clsName } from '../../lib/report'
+import { campLabel, clsName, sortCampsBySchedule } from '../../lib/report'
 import { displayStudentName } from '../../lib/maskName'
 import { enrolledCount, waitlistOf } from '../../lib/waitlist'
 import { useI18n } from '../../lib/I18nContext'
@@ -52,11 +52,12 @@ export default function FrontPage(p: FrontPageProps) {
   const myLive = revealed ? p.regs.filter(r => r.student_name === myKey) : []   // 以姓名過濾：升年級（學號改變）後仍看得到自己的紀錄
   const nEnrolled = myLive.filter(r => r.status === 'enrolled').length
   const nWait = myLive.filter(r => r.status === 'waitlisted').length
+  const camps = sortCampsBySchedule(p.camps)
   // 同一個時鐘驅動倒數面板與所有按鈕：跨過截止時間的那一秒，按鈕自動鎖定（不必重新整理）
   const nowMs = useNow()
   const nowDate = new Date(nowMs)
   // 各營隊報名時間可能不同：只要還有任何一個營隊開放中就算開放；全部都關了才跳「已截止」提示
-  const windowOpen = p.camps.length ? p.camps.some(c => canCancelOrEnroll(p.settings, nowDate, c)) : canCancelOrEnroll(p.settings, nowDate)
+  const windowOpen = camps.length ? camps.some(c => canCancelOrEnroll(p.settings, nowDate, c)) : canCancelOrEnroll(p.settings, nowDate)
   const prevOpen = useRef(windowOpen)
   useEffect(() => {
     if (prevOpen.current && !windowOpen) {
@@ -80,7 +81,7 @@ export default function FrontPage(p: FrontPageProps) {
 
   return (
     <div className="grid gap-5">
-      <RegistrationCountdown settings={p.settings} nowMs={nowMs} camps={p.camps} />
+      <RegistrationCountdown settings={p.settings} nowMs={nowMs} camps={camps} />
       <GuideCard />
 
       <section className="relative overflow-hidden rounded-2xl border border-amber-200/80 bg-gradient-to-br from-orange-50 via-white to-amber-50 shadow-soft" aria-label={t('pass.title')}>
@@ -158,15 +159,15 @@ export default function FrontPage(p: FrontPageProps) {
       {revealed && stu && (
         <section>
           <h2 className="section-title mb-3 flex items-center gap-2"><Sparkles className="h-5 w-5 text-orange-500" />{t('camp.list')}</h2>
-          {stu.grade === 6 && p.camps.some(isSummerCamp) && (
+          {stu.grade === 6 && camps.some(isSummerCamp) && (
             <p role="note" className="mb-3 flex items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
               {locale === 'en' ? 'Graduating Grade 6 students cannot enroll in summer camps.' : `${GRADUATE_MESSAGE}（夏令營採舊學年資料，其他類型的營隊仍可報名）。`}
             </p>
           )}
           <div className="grid gap-3 sm:grid-cols-2">
-            {p.camps.map(c => {
-              const v = validateRegistration(stu, c, c.dates[0], p.regs, p.camps, { profile: profile ?? undefined, settings: p.settings, now: nowDate })
+            {camps.map(c => {
+              const v = validateRegistration(stu, c, c.dates[0], p.regs, camps, { profile: profile ?? undefined, settings: p.settings, now: nowDate })
               const b = buttonState(v)
               const campOpen = canCancelOrEnroll(p.settings, nowDate, c)   // 這個營隊自己的報名時間
               const cw = campWindow(c, p.settings)

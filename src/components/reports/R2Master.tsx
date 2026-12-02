@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { ReportProps, byClassNo, contactOf, enrolledJoin, isLeaveDay } from '../../lib/report'
+import { ReportProps, byCampSchedule, byClassNo, contactOf, enrolledJoin, isLeaveDay, sortCampsBySchedule } from '../../lib/report'
 import { md } from '../../lib/validate'
 import { normName } from '../../lib/name'
 import { useI18n } from '../../lib/I18nContext'
@@ -7,10 +7,11 @@ import { displayStudentName } from '../../lib/maskName'
 
 export default function R2Master(p: ReportProps) {
   const { locale, t } = useI18n()
+  const camps = useMemo(() => sortCampsBySchedule(p.camps), [p.camps])
   const [mode, setMode] = useState<'date' | 'matrix'>('matrix')
-  const dates = useMemo(() => [...new Set(p.camps.flatMap(c => c.dates))].sort(), [p.camps])
+  const dates = useMemo(() => [...new Set(camps.flatMap(c => c.dates))].sort(), [camps])
   const [d, setD] = useState(dates[0])
-  const all = p.camps.flatMap(c => enrolledJoin(c.id, p).map(x => ({ ...x, c })))
+  const all = camps.flatMap(c => enrolledJoin(c.id, p).map(x => ({ ...x, c })))
   const stus = [...new Map(all.map(x => [normName(x.s.name), x.s])).values()].sort(byClassNo)
   const leaveMark = t('leave.mark')
 
@@ -37,7 +38,7 @@ export default function R2Master(p: ReportProps) {
             </tr>
           </thead>
           <tbody>
-            {all.filter(x => x.c.dates.includes(d)).sort((a, b) => byClassNo(a.s, b.s)).map(x => (
+            {all.filter(x => x.c.dates.includes(d)).sort((a, b) => byCampSchedule(a.c, b.c) || byClassNo(a.s, b.s)).map(x => (
               <tr key={x.r.id}>
                 <td className="border p-1">{x.s.classCode}</td>
                 <td className="border p-1">{x.s.no}</td>

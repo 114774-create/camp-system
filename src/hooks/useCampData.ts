@@ -10,6 +10,7 @@ import { canPromote } from '../lib/waitlist'
 import { emptyProfileView, readAdminToken } from '../lib/auth'
 import type { BindSiblingResult, ResetPasswordResult } from '../types'
 import { DUPLICATE_NAME_MESSAGE, findDuplicateNames, normName } from '../lib/name'
+import { sortCampsBySchedule } from '../lib/report'
 
 const repo = getRepo()
 
@@ -32,7 +33,7 @@ export function useCampData() {
       repo.getPublicSettings(),
     ])
     setStudents(s)
-    setCamps(c)
+    setCamps(sortCampsBySchedule(c))
     setRegs(r)
     setSettings(st)
     setLoading(false)
@@ -235,7 +236,7 @@ export function useCampData() {
   const saveCamp = async (c: Camp) => {
     const saved = await repo.adminSaveCamp(requireAdminPassword(), c)
     const { teacher_pin: _pin, ...pub } = c          // 公開狀態中不保留 PIN
-    setCamps(p => p.some(x => x.id === c.id) ? p.map(x => x.id === c.id ? pub : x) : [...p, pub])
+    setCamps(p => sortCampsBySchedule(p.some(x => x.id === c.id) ? p.map(x => x.id === c.id ? pub : x) : [...p, pub]))
     if (saved.teacher_pin) setTeacherPins(p => ({ ...p, [c.id]: saved.teacher_pin! }))
   }
 

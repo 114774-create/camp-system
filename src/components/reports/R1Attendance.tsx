@@ -1,14 +1,15 @@
 import { useState } from 'react'
-import { ReportProps, campLabel, contactOf, csv, enrolledJoin, isLeaveDay } from '../../lib/report'
+import { ReportProps, campLabel, contactOf, csv, enrolledJoin, isLeaveDay, sortCampsBySchedule } from '../../lib/report'
 import { md } from '../../lib/validate'
 import { useI18n } from '../../lib/I18nContext'
 import { displayStudentName } from '../../lib/maskName'
 
 export default function R1Attendance(p: ReportProps) {
   const { locale, t } = useI18n()
-  const [cid, setCid] = useState(p.camps[0]?.id ?? '')
+  const camps = sortCampsBySchedule(p.camps)
+  const [cid, setCid] = useState(camps[0]?.id ?? '')
   const [sub, setSub] = useState('')
-  const c = p.camps.find(x => x.id === cid)
+  const c = camps.find(x => x.id === cid)
   if (!c) return <p>{locale === 'en' ? 'No camps yet' : '尚無營隊'}</p>
   const rows = enrolledJoin(cid, p).filter(x => !sub || x.r.assigned_sub_class === sub)
   const contactHeader = locale === 'en' ? 'Emergency contact' : '緊急聯絡人與電話'
@@ -28,7 +29,7 @@ export default function R1Attendance(p: ReportProps) {
     <div>
       <div className="no-print flex gap-2 mb-3 flex-wrap">
         <select className="border p-1 rounded" value={cid} onChange={e => { setCid(e.target.value); setSub('') }}>
-          {p.camps.map(x => <option key={x.id} value={x.id}>{campLabel(x, locale)}</option>)}
+          {camps.map(x => <option key={x.id} value={x.id}>{campLabel(x, locale)}</option>)}
         </select>
         {c.has_sub_classes && (
           <select className="border p-1 rounded" value={sub} onChange={e => setSub(e.target.value)}>

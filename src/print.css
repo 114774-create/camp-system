@@ -1,1 +1,60 @@
-@media print { .no-print { display: none !important } .pg { break-after: page } @page { size: A4; margin: 10mm } }
+/* 列印：A4 直式；上下邊界各 10mm → 可印高度 277mm（A5 對半各約 136mm + 中間裁切帶 5mm） */
+@media print {
+  .no-print { display: none !important }
+  @page { size: A4 portrait; margin: 10mm }
+
+  .pg {
+    break-after: page;
+    height: 277mm;
+    overflow: hidden;
+    position: relative;
+  }
+
+  /* 單人滿版 A4：營隊明細過多時獨立佔一整頁，避免 A5 溢出／跨頁斷裂 */
+  .pg-a4-full {
+    break-before: page;
+    break-after: page;
+  }
+
+  .notice-a5 {
+    height: 136mm;
+    overflow: hidden;
+    box-sizing: border-box;
+  }
+
+  .notice-a4 {
+    height: 277mm;
+    overflow: hidden;
+    box-sizing: border-box;
+  }
+
+  .a5-mid-cut {
+    height: 5mm;
+    overflow: hidden;
+  }
+}
+
+/* 螢幕預覽：比照列印比例，方便行政人員對裁切線 */
+@media screen {
+  .pg {
+    max-width: 210mm;
+    min-height: 297mm;
+    margin: 0 auto 1.5rem;
+    padding: 10mm;
+    background: white;
+    box-shadow: 0 1px 8px rgb(15 23 42 / 12%);
+  }
+
+  .notice-a5 {
+    height: 136mm;
+    overflow: hidden;
+  }
+
+  .notice-a4 {
+    min-height: 277mm;
+  }
+
+  .a5-mid-cut {
+    height: 5mm;
+  }
+}

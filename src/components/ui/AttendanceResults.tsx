@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { RefreshCw, Download, PhoneCall } from 'lucide-react'
 import { AttendanceRecord } from '../../types'
-import { ReportProps, campLabel, contactOf, csv } from '../../lib/report'
+import { ReportProps, campLabel, contactOf, csv, sortCampsBySchedule } from '../../lib/report'
 import { buildRows, pickDefaultDate, rosterFromRegs, summarize, todayTaipei } from '../../lib/rollcall'
 import { md } from '../../lib/validate'
 import { useI18n } from '../../lib/I18nContext'
@@ -16,8 +16,9 @@ export default function AttendanceResults(p: ReportProps & { onLoad: () => Promi
   const [error, setError] = useState('')
   const [loadedAt, setLoadedAt] = useState('')
   const today = todayTaipei()
-  const [cid, setCid] = useState(() => (p.camps.find(c => c.dates.includes(today)) ?? p.camps[0])?.id ?? '')
-  const camp = p.camps.find(c => c.id === cid)
+  const camps = useMemo(() => sortCampsBySchedule(p.camps), [p.camps])
+  const [cid, setCid] = useState(() => (camps.find(c => c.dates.includes(today)) ?? camps[0])?.id ?? '')
+  const camp = camps.find(c => c.id === cid)
   const [date, setDate] = useState(() => (camp ? pickDefaultDate(camp.dates, today) : today))
 
   const load = useCallback(async () => {
@@ -42,8 +43,8 @@ export default function AttendanceResults(p: ReportProps & { onLoad: () => Promi
       <div className="flex flex-wrap items-center gap-2">
         <h2 className="mr-auto text-xl font-bold">{en ? 'Roll call results' : '點名結果'}</h2>
         <select className="input-field !w-auto" value={cid} aria-label={en ? 'Camp' : '營隊'}
-          onChange={e => { const c = p.camps.find(x => x.id === e.target.value); setCid(e.target.value); if (c) setDate(pickDefaultDate(c.dates, today)) }}>
-          {p.camps.map(x => <option key={x.id} value={x.id}>{campLabel(x, locale)}</option>)}
+          onChange={e => { const c = camps.find(x => x.id === e.target.value); setCid(e.target.value); if (c) setDate(pickDefaultDate(c.dates, today)) }}>
+          {camps.map(x => <option key={x.id} value={x.id}>{campLabel(x, locale)}</option>)}
         </select>
         <select className="input-field !w-auto" value={date} onChange={e => setDate(e.target.value)} aria-label={en ? 'Date' : '日期'}>
           {camp.dates.map(d => <option key={d} value={d}>{md(d)}{d === today ? (en ? ' (today)' : '（今天）') : ''}</option>)}

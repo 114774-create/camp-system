@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { ArrowUpCircle, ChevronDown, ChevronUp, Copy, Hourglass, KeyRound, Layers, ListChecks, Pencil, Plus, Trash2, UserMinus, Users, Wand2 } from 'lucide-react'
 import { Camp, Registration, Student } from '../../types'
-import { campLabel, enrolledJoin } from '../../lib/report'
+import { campLabel, enrolledJoin, sortCampsBySchedule } from '../../lib/report'
 import { useI18n } from '../../lib/I18nContext'
 import { canPromote, waitlistOf } from '../../lib/waitlist'
 import { VResult } from '../../lib/validate'
@@ -46,6 +46,7 @@ export default function CampList(p: CampListProps) {
       : v.message)
   }
   const copyLink = (id: string) => { navigator.clipboard?.writeText(teacherLink(id)).then(() => { setCopied(id); setTimeout(() => setCopied(''), 1500) }) }
+  const camps = sortCampsBySchedule(p.camps)
   return (
     <div className="grid gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -60,7 +61,7 @@ export default function CampList(p: CampListProps) {
 
       <Notice msg={wmsg} ok={wok} onClose={() => setWmsg('')} />
       <div className="grid gap-3">
-        {p.camps.map(c => {
+        {camps.map(c => {
           const list = enrolledJoin(c.id, p)
           const wait = waitlistOf(c.id, p.regs)
           const seatOpen = canPromote(c, p.regs)

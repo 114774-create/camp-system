@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { Registration, Student } from '../types'
-import { enrolledJoin, snapshotStudent } from './report'
+import { Camp, Registration, Student } from '../types'
+import { enrolledJoin, snapshotStudent, sortCampsBySchedule } from './report'
 import { buildRows } from './rollcall'
 
 const stu = (id: string, name: string): Student => ({ student_id: id, grade: +id[0], classCode: id.slice(0, 3), no: +id.slice(3), name })
@@ -29,5 +29,17 @@ describe('報名名單／簽到表：以姓名對應「最新」學號與班級'
   it('點名簿同樣以姓名對應最新班級座號', () => {
     const rows = buildRows([{ student_name: '王小明', snapshot_student_id: '10101', leave_dates: [] }], [stu('20101', '王小明')], [], '2026-12-05')
     expect(rows[0].student).toMatchObject({ student_id: '20101', classCode: '201' })
+  })
+})
+
+describe('營隊排序：最早開課日 + 開始時間正序', () => {
+  const mk = (id: string, dates: string[], start_time: string): Camp =>
+    ({ id, term: 'T', season: 'holiday', name: id, attendance_mode: 'full_course', dates, start_time, end_time: '12:00', allowed_grades: [1], max_capacity: 10, ignore_time_conflict: false, allow_concurrent_with: [], has_sub_classes: false, sub_classes: [], location: '', teacher: '', notes: '' })
+
+  it('日期越近排越前；同日則開始時間越早越前', () => {
+    const late = mk('late', ['2026-12-12'], '09:00')
+    const early = mk('early', ['2026-12-05', '2026-12-20'], '14:00')
+    const sameDayAm = mk('am', ['2026-12-05'], '09:00')
+    expect(sortCampsBySchedule([late, early, sameDayAm]).map(c => c.id)).toEqual(['am', 'early', 'late'])
   })
 })

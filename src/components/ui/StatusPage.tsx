@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { AlertCircle, CalendarDays, Clock, Hourglass, MapPin, Ticket, XCircle } from 'lucide-react'
 import { Camp, Registration, Student, PublicSettings } from '../../types'
 import { canCancelOrEnroll, canRequestLeave, md, VResult } from '../../lib/validate'
-import { campLabel } from '../../lib/report'
+import { byCampSchedule, campLabel } from '../../lib/report'
 import { waitlistPosition } from '../../lib/waitlist'
 import { useI18n } from '../../lib/I18nContext'
 import Notice from './Notice'
@@ -26,7 +26,7 @@ export default function StatusPage(p: StatusPageProps) {
   const rows = p.regs
     .filter(r => r.student_name === normName(p.student.name) && (r.status === 'enrolled' || r.status === 'waitlisted'))
     .map(r => ({ r, c: p.camps.find(x => x.id === r.camp_id) })).filter(x => x.c) as { r: Registration; c: Camp }[]
-  rows.sort((a, b) => (a.c.dates[0] ?? '').localeCompare(b.c.dates[0] ?? ''))
+  rows.sort((a, b) => byCampSchedule(a.c, b.c))
   const nA = rows.filter(x => x.r.status === 'enrolled').length, nB = rows.length - nA
 
   return (
