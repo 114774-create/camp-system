@@ -116,3 +116,19 @@ export type BindSiblingResult =
   | { success: false; message: string; who?: 'A' | 'B'; is_locked?: boolean }
 export interface ResetPasswordResult { success: boolean; message: string; locked?: boolean }
 export interface RosterSyncResult { count: number; duplicates: string[] }
+
+/** 後台管理員強制加退選／換場次 */
+export type AdminManageAction = 'enroll' | 'cancel' | 'transfer'
+export interface AdminManageRegistrationInput {
+  action: AdminManageAction
+  campId?: string
+  studentName?: string
+  snapshotStudentId?: string
+  regId?: string
+  toCampId?: string
+  /** 名額已滿時，管理員確認超額加收後再呼叫並設為 true */
+  forceOverCapacity?: boolean
+}
+export type AdminManageRegResult =
+  | { ok: true; action: AdminManageAction; registration?: Registration; cancelledId?: string }
+  | { ok: false; code: 'FULL_CONFIRM' | 'DUP' | 'LOCKED' | 'FULL'; message: string }

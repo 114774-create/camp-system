@@ -50,10 +50,12 @@ describe('render smoke', () => {
     const html = wrap(<AttendanceResults students={[s1, s2]} camps={[camp]} regs={regs} profiles={[]} onLoad={async () => []} />)
     expect(html).toContain('點名結果'); expect(html).toContain('缺席名單'); expect(html).toContain('重新整理')
   })
-  it('後台：名單管理按鈕與「移出名單」（有 onAdminCancel 才出現）', () => {
+  it('後台：名單管理與候補移除（有 onAdminCancel 才出現；補報／換場次在展開名單後顯示）', () => {
     const base = { students: [s1, s2], camps: [camp], regs, onNew: () => {}, onEdit: () => {}, onDelete: () => {}, onAutoAssign: () => {}, onSetSubClass: () => {}, onPromote: noop, onDuplicate: () => {}, teacherPins: {} }
     expect(wrap(<CampList {...base} />)).not.toContain('名單管理')
-    const html = wrap(<CampList {...base} onAdminCancel={noop} />)
+    const adminEnroll = async () => ({ ok: true as const, action: 'enroll' as const })
+    const adminTransfer = async () => ({ ok: true as const, action: 'transfer' as const })
+    const html = wrap(<CampList {...base} onAdminCancel={noop} onAdminForceEnroll={adminEnroll} onAdminTransfer={adminTransfer} />)
     expect(html).toContain('名單管理'); expect(html).toContain('移出候補')
   })
   it('後台：候補名單與「遞補轉正」按鈕（滿額時停用）', () => {

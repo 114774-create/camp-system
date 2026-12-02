@@ -1,6 +1,6 @@
 import { createClient, SupabaseClient } from '@supabase/supabase-js'
 import {
-  AttendanceRecord, AttendStatus, BindSiblingResult, Camp, EmergencyContact, PublicSettings, Registration, ResetPasswordResult,
+  AdminManageRegistrationInput, AdminManageRegResult, AttendanceRecord, AttendStatus, BindSiblingResult, Camp, EmergencyContact, PublicSettings, Registration, ResetPasswordResult,
   RosterSyncResult, StudentLoginResult, StudentProfileView, TeacherRosterResult,
 } from '../types'
 import { generatePin, isValidPin } from '../lib/pin'
@@ -52,6 +52,8 @@ export interface Repo {
   adminDeleteCamp(adminPassword: string, campId: string): Promise<void>
   /** 候補遞補轉正：伺服器端檢查名額，已滿拋出 CAMP_FULL */
   adminPromoteWaitlist(adminPassword: string, regId: string): Promise<void>
+  /** 後台：強制加退選／換場次（繞過報名截止；可超額） */
+  adminManageRegistration(adminPassword: string, input: AdminManageRegistrationInput): Promise<AdminManageRegResult>
   /** 後台：讀取全部點名紀錄（老師點名後，管理員在「點名結果」查看缺席） */
   adminGetAttendance(adminPassword: string): Promise<AttendanceRecord[]>
 
@@ -380,6 +382,76 @@ const localRepo: Repo = {
     saveLs('camp_regs_by_name', regs.map(x => x.id === regId ? { ...x, status: 'enrolled' as const } : x))
   },
 
+  async adminManageRegistration(adminPassword, input) {
+    await localAssertAdmin(adminPassword)
+    const camps = ls<Camp[]>('camp_camps', SEED)
+    const regs = ls<Registration[]>('camp_regs_by_name', []).map(r => ({ ...r, leave_dates: r.leave_dates ?? [] }))
+    const save = (next: Registration[]) => saveLs('camp_regs_by_name', next)
+    const enrolledCount = (campId: string) => regs.filter(x => x.camp_id === campId && x.status === 'enrolled').length
+    const liveDup = (name: string, campId: string, exceptId?: string) =>
+      regs.some(x => x.student_name === name && x.camp_id === campId && (x.status === 'enrolled' || x.status === 'waitlisted') && x.id !== exceptId)
+
+    if (input.action === 'cancel') {
+      const r = regs.find(x => x.id === input.regId)
+      if (!r || r.status === 'cancelled') return { ok: false as const, code: 'DUP' as const, message: '找不到報名紀錄（可能已被移除）' }
+      const n = { ...r, status: 'cancelled' as const, cancelled_at: new Date().toISOString() }
+      save(regs.map(x => x.id === n.id ? n : x))
+      return { ok: true as const, action: 'cancel' as const, cancelledId: n.id }
+    }
+
+    if (input.action === 'enroll') {
+      const key = normName(input.studentName ?? '')
+      const campId = input.campId ?? ''
+      if (!key || !campId) return { ok: false as const, code: 'LOCKED' as const, message: '請選擇學生與營隊' }
+      const camp = camps.find(c => c.id === campId)
+      if (!camp) return { ok: false as const, code: 'DUP' as const, message: '找不到營隊' }
+      if (liveDup(key, campId)) return { ok: false as const, code: 'DUP' as const, message: '此學生已在本營隊正取或候補名單中' }
+      if (enrolledCount(campId) >= camp.max_capacity && !input.forceOverCapacity) {
+        return { ok: false as const, code: 'FULL_CONFIRM' as const, message: '目前人數已滿，確定要超額加收嗎？' }
+      }
+      const registration: Registration = {
+        id: crypto.randomUUID(),
+        student_name: key,
+        snapshot_student_id: input.snapshotStudentId || undefined,
+        camp_id: campId,
+        status: 'enrolled',
+        created_at: new Date().toISOString(),
+        leave_dates: [],
+      }
+      save([...regs, registration])
+      return { ok: true as const, action: 'enroll' as const, registration }
+    }
+
+    if (input.action === 'transfer') {
+      const r = regs.find(x => x.id === input.regId)
+      if (!r || r.status === 'cancelled') return { ok: false as const, code: 'DUP' as const, message: '找不到原報名紀錄' }
+      const toCampId = input.toCampId ?? ''
+      if (!toCampId || toCampId === r.camp_id) return { ok: false as const, code: 'LOCKED' as const, message: '請選擇要轉入的其他營隊場次' }
+      const toCamp = camps.find(c => c.id === toCampId)
+      if (!toCamp) return { ok: false as const, code: 'DUP' as const, message: '找不到目標營隊' }
+      if (liveDup(r.student_name, toCampId, r.id)) {
+        return { ok: false as const, code: 'DUP' as const, message: '此學生已在目標營隊正取或候補名單中' }
+      }
+      if (enrolledCount(toCampId) >= toCamp.max_capacity && !input.forceOverCapacity) {
+        return { ok: false as const, code: 'FULL_CONFIRM' as const, message: '目標場次目前人數已滿，確定要超額加收嗎？' }
+      }
+      const cancelled = { ...r, status: 'cancelled' as const, cancelled_at: new Date().toISOString() }
+      const registration: Registration = {
+        id: crypto.randomUUID(),
+        student_name: r.student_name,
+        snapshot_student_id: r.snapshot_student_id,
+        camp_id: toCampId,
+        status: 'enrolled',
+        created_at: new Date().toISOString(),
+        leave_dates: [],
+      }
+      save([...regs.map(x => x.id === cancelled.id ? cancelled : x), registration])
+      return { ok: true as const, action: 'transfer' as const, registration, cancelledId: cancelled.id }
+    }
+
+    return { ok: false as const, code: 'LOCKED' as const, message: '未知操作' }
+  },
+
   async resetPasswordByPhone(studentName, phone, newPassword, studentId) {
     const key = normName(studentName)
     if (!key || (newPassword !== null && newPassword.trim().length < 4)) return { success: false, message: '請輸入學號與電話，且新密碼至少 4 碼' }
@@ -647,6 +719,43 @@ function createSupaRepo(sb: SupabaseClient): Repo {
         p_reg_id: regId,
       })
       if (error) rpcError(error)
+    },
+
+    async adminManageRegistration(adminPassword, input) {
+      const { data, error } = await sb.rpc('camp_admin_manage_registration', {
+        p_admin_password: adminPassword,
+        p_action: input.action,
+        p_camp_id: input.campId ?? null,
+        p_student_name: input.studentName ? normName(input.studentName) : null,
+        p_snapshot_student_id: input.snapshotStudentId ?? null,
+        p_reg_id: input.regId ?? null,
+        p_to_camp_id: input.toCampId ?? null,
+        p_force_over_capacity: !!input.forceOverCapacity,
+      })
+      if (error) rpcError(error)
+      if (!data?.success) {
+        const code = data?.code === 'FULL_CONFIRM' || data?.code === 'DUP' || data?.code === 'FULL' || data?.code === 'LOCKED'
+          ? data.code as 'FULL_CONFIRM' | 'DUP' | 'FULL' | 'LOCKED'
+          : 'LOCKED'
+        return { ok: false as const, code, message: data?.message ?? '操作失敗' }
+      }
+      const reg = data.registration
+        ? {
+            id: String(data.registration.id),
+            student_name: String(data.registration.student_name),
+            snapshot_student_id: data.registration.snapshot_student_id ? String(data.registration.snapshot_student_id) : undefined,
+            camp_id: String(data.registration.camp_id),
+            status: 'enrolled' as const,
+            created_at: String(data.registration.created_at ?? new Date().toISOString()),
+            leave_dates: [] as string[],
+          }
+        : undefined
+      return {
+        ok: true as const,
+        action: input.action,
+        registration: reg,
+        cancelledId: data.cancelled_id ? String(data.cancelled_id) : (input.action === 'cancel' ? input.regId : undefined),
+      }
     },
 
     async resetPasswordByPhone(studentName, phone, newPassword, studentId) {

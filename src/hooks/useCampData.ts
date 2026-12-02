@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
-  Camp, EmergencyContact, PublicSettings, Registration, Student, StudentProfileView,
+  AdminManageRegResult, Camp, EmergencyContact, PublicSettings, Registration, Student, StudentProfileView,
 } from '../types'
 import { getRepo } from '../data/repo'
 import { loadStudents } from '../services/studentService'
@@ -285,15 +285,69 @@ export function useCampData() {
   /** 後台：讀取老師的點名紀錄 */
   const loadAttendance = () => repo.adminGetAttendance(requireAdminPassword())
 
-  /** 後台：把單一學生移出某營隊的名單（正取或候補皆可）。保留紀錄與取消時間，學生之後可以重新報名 */
+  /** 套用管理員加退選／換場次結果到本機 regs（報表會立刻反映最新人數） */
+  const applyAdminManage = (result: Extract<AdminManageRegResult, { ok: true }>) => {
+    setRegs(prev => {
+      let next = prev
+      if (result.cancelledId) {
+        const at = new Date().toISOString()
+        next = next.map(x => x.id === result.cancelledId ? { ...x, status: 'cancelled' as const, cancelled_at: at } : x)
+      }
+      if (result.registration) {
+        next = next.some(x => x.id === result.registration!.id)
+          ? next.map(x => x.id === result.registration!.id ? result.registration! : x)
+          : [...next, result.registration]
+      }
+      return next
+    })
+  }
+
+  /** 後台：強制退選（繞過報名截止）。保留紀錄與取消時間，學生之後可以重新報名 */
   const adminCancelOne = async (regId: string): Promise<VResult> => {
-    const r = regs.find(x => x.id === regId)
-    if (!r || r.status === 'cancelled') return { ok: false, code: 'DUP', message: '找不到報名紀錄（可能已被移除）' }
-    const n = { ...r, status: 'cancelled' as const, cancelled_at: new Date().toISOString() }
-    try { await repo.upsertRegs([n]) }
-    catch { await reloadPublic(); return { ok: false, code: 'LOCKED', message: '移出失敗，已重新載入資料，請再試一次' } }
-    setRegs(p => p.map(x => x.id === regId ? n : x))
-    return { ok: true }
+    try {
+      const result = await repo.adminManageRegistration(requireAdminPassword(), { action: 'cancel', regId })
+      if (!result.ok) return { ok: false, code: result.code === 'FULL_CONFIRM' ? 'FULL' : result.code, message: result.message }
+      applyAdminManage(result)
+      return { ok: true }
+    } catch {
+      await reloadPublic()
+      return { ok: false, code: 'LOCKED', message: '移出失敗，已重新載入資料，請再試一次' }
+    }
+  }
+
+  /** 後台：人工補報（無視截止與聯絡人；滿額時先回 FULL_CONFIRM） */
+  const adminForceEnroll = async (student: Student, campId: string, forceOverCapacity = false): Promise<AdminManageRegResult> => {
+    try {
+      const result = await repo.adminManageRegistration(requireAdminPassword(), {
+        action: 'enroll',
+        campId,
+        studentName: student.name,
+        snapshotStudentId: student.student_id,
+        forceOverCapacity,
+      })
+      if (result.ok) applyAdminManage(result)
+      return result
+    } catch {
+      await reloadPublic()
+      return { ok: false, code: 'LOCKED', message: '補報失敗，已重新載入資料，請再試一次' }
+    }
+  }
+
+  /** 後台：一鍵換場次（取消原報名並轉入新營隊；滿額時先回 FULL_CONFIRM） */
+  const adminTransfer = async (regId: string, toCampId: string, forceOverCapacity = false): Promise<AdminManageRegResult> => {
+    try {
+      const result = await repo.adminManageRegistration(requireAdminPassword(), {
+        action: 'transfer',
+        regId,
+        toCampId,
+        forceOverCapacity,
+      })
+      if (result.ok) applyAdminManage(result)
+      return result
+    } catch {
+      await reloadPublic()
+      return { ok: false, code: 'LOCKED', message: '換場次失敗，已重新載入資料，請再試一次' }
+    }
   }
 
   /** 手足綁定：以姓名驗證兩個帳號；B 尚無聯絡人時由伺服器複製 A 的聯絡人 */
@@ -327,7 +381,7 @@ export function useCampData() {
     students, camps, regs, profiles, settings, loading,
     getProfile, loginStudent, changeStudentPassword, saveEmergencyContacts,
     verifyAdmin, unlockStudent, resetStudentPassword, adminSaveContacts,
-    enroll, cancel, promoteWaitlist, loadAttendance, adminCancelOne, adminCancelRegistrations, keepOnlyProfile, addSibling, resetPasswordByPhone, teacherPins, duplicateNames, requestLeave, setSubClass, autoAssign: runAutoAssign,
+    enroll, cancel, promoteWaitlist, loadAttendance, adminCancelOne, adminForceEnroll, adminTransfer, adminCancelRegistrations, keepOnlyProfile, addSibling, resetPasswordByPhone, teacherPins, duplicateNames, requestLeave, setSubClass, autoAssign: runAutoAssign,
     saveCamp, deleteCamp, saveSettings, reloadPublic, clearStudentPii, refreshAdminProfiles,
   }
 }

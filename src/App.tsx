@@ -180,6 +180,8 @@ function AppInner() {
               onSetSubClass={d.setSubClass}
               onPromote={d.promoteWaitlist}
               onAdminCancel={d.adminCancelOne}
+              onAdminForceEnroll={d.adminForceEnroll}
+              onAdminTransfer={d.adminTransfer}
             />)}
 
         {!showAdminGate && tab === 'students' && (

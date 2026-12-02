@@ -58,6 +58,10 @@ create index if not exists camp_waitlist_order
 
 create or replace function camp_enforce_capacity() returns trigger language plpgsql as $$
 begin
+  -- 管理員強制加收：camp_admin_manage_registration 會在交易內 set_config 放行
+  if current_setting('camp.admin_bypass_capacity', true) = 'on' then
+    return new;
+  end if;
   if new.status = 'enrolled' and (tg_op = 'INSERT' or old.status <> 'enrolled') then
     if (select count(*) from camp_registrations where camp_id = new.camp_id and status = 'enrolled' and id <> new.id)
        >= (select (data->>'max_capacity')::int from camp_camps where id = new.camp_id) then
@@ -510,6 +514,146 @@ begin
   return jsonb_build_object('success', true);
 end $$;
 
+-- 管理員強制加退選／換場次（繞過報名截止；經確認後可超額）
+drop function if exists camp_admin_manage_registration(text, text, text, text, text, text, text, boolean);
+create or replace function camp_admin_manage_registration(
+  p_admin_password text,
+  p_action text,
+  p_camp_id text default null,
+  p_student_name text default null,
+  p_snapshot_student_id text default null,
+  p_reg_id text default null,
+  p_to_camp_id text default null,
+  p_force_over_capacity boolean default false
+)
+returns jsonb language plpgsql security definer set search_path = public, extensions as $$
+declare
+  n text;
+  r camp_registrations%rowtype;
+  cap int;
+  enrolled_n int;
+  new_id text;
+  snap text;
+  target_camp text;
+begin
+  perform camp_assert_admin(p_admin_password);
+
+  if p_action = 'cancel' then
+    select * into r from camp_registrations where id = p_reg_id for update;
+    if not found or r.status = 'cancelled' then
+      return jsonb_build_object('success', false, 'code', 'DUP', 'message', '找不到報名紀錄（可能已被移除）');
+    end if;
+    update camp_registrations
+      set status = 'cancelled', cancelled_at = now()
+      where id = p_reg_id;
+    return jsonb_build_object('success', true, 'action', 'cancel', 'reg_id', p_reg_id);
+
+  elsif p_action = 'enroll' then
+    n := camp_norm_name(p_student_name);
+    if n = '' or p_camp_id is null or p_camp_id = '' then
+      return jsonb_build_object('success', false, 'code', 'LOCKED', 'message', '請選擇學生與營隊');
+    end if;
+    if not exists (select 1 from camp_camps where id = p_camp_id) then
+      return jsonb_build_object('success', false, 'code', 'DUP', 'message', '找不到營隊');
+    end if;
+    if exists (
+      select 1 from camp_registrations
+      where student_name = n and camp_id = p_camp_id and status in ('enrolled', 'waitlisted')
+    ) then
+      return jsonb_build_object('success', false, 'code', 'DUP', 'message', '此學生已在本營隊正取或候補名單中');
+    end if;
+
+    select (data->>'max_capacity')::int into cap from camp_camps where id = p_camp_id;
+    select count(*)::int into enrolled_n from camp_registrations where camp_id = p_camp_id and status = 'enrolled';
+    if enrolled_n >= coalesce(cap, 0) and not coalesce(p_force_over_capacity, false) then
+      return jsonb_build_object(
+        'success', false, 'code', 'FULL_CONFIRM',
+        'message', '目前人數已滿，確定要超額加收嗎？'
+      );
+    end if;
+
+    if coalesce(p_force_over_capacity, false) then
+      perform set_config('camp.admin_bypass_capacity', 'on', true);
+    end if;
+
+    new_id := gen_random_uuid()::text;
+    snap := nullif(trim(coalesce(p_snapshot_student_id, '')), '');
+    insert into camp_registrations (id, student_name, snapshot_student_id, camp_id, status, created_at, leave_dates)
+    values (new_id, n, snap, p_camp_id, 'enrolled', now(), '{}');
+
+    return jsonb_build_object(
+      'success', true, 'action', 'enroll',
+      'registration', jsonb_build_object(
+        'id', new_id,
+        'student_name', n,
+        'snapshot_student_id', snap,
+        'camp_id', p_camp_id,
+        'status', 'enrolled',
+        'created_at', now(),
+        'leave_dates', '[]'::jsonb
+      )
+    );
+
+  elsif p_action = 'transfer' then
+    select * into r from camp_registrations where id = p_reg_id for update;
+    if not found or r.status = 'cancelled' then
+      return jsonb_build_object('success', false, 'code', 'DUP', 'message', '找不到原報名紀錄');
+    end if;
+    target_camp := nullif(trim(coalesce(p_to_camp_id, '')), '');
+    if target_camp is null or target_camp = r.camp_id then
+      return jsonb_build_object('success', false, 'code', 'LOCKED', 'message', '請選擇要轉入的其他營隊場次');
+    end if;
+    if not exists (select 1 from camp_camps where id = target_camp) then
+      return jsonb_build_object('success', false, 'code', 'DUP', 'message', '找不到目標營隊');
+    end if;
+    if exists (
+      select 1 from camp_registrations
+      where student_name = r.student_name and camp_id = target_camp and status in ('enrolled', 'waitlisted')
+        and id <> r.id
+    ) then
+      return jsonb_build_object('success', false, 'code', 'DUP', 'message', '此學生已在目標營隊正取或候補名單中');
+    end if;
+
+    select (data->>'max_capacity')::int into cap from camp_camps where id = target_camp;
+    select count(*)::int into enrolled_n from camp_registrations where camp_id = target_camp and status = 'enrolled';
+    if enrolled_n >= coalesce(cap, 0) and not coalesce(p_force_over_capacity, false) then
+      return jsonb_build_object(
+        'success', false, 'code', 'FULL_CONFIRM',
+        'message', '目標場次目前人數已滿，確定要超額加收嗎？'
+      );
+    end if;
+
+    update camp_registrations
+      set status = 'cancelled', cancelled_at = now()
+      where id = r.id;
+
+    if coalesce(p_force_over_capacity, false) then
+      perform set_config('camp.admin_bypass_capacity', 'on', true);
+    end if;
+
+    new_id := gen_random_uuid()::text;
+    insert into camp_registrations (id, student_name, snapshot_student_id, camp_id, status, created_at, leave_dates)
+    values (new_id, r.student_name, r.snapshot_student_id, target_camp, 'enrolled', now(), '{}');
+
+    return jsonb_build_object(
+      'success', true, 'action', 'transfer',
+      'cancelled_id', r.id,
+      'registration', jsonb_build_object(
+        'id', new_id,
+        'student_name', r.student_name,
+        'snapshot_student_id', r.snapshot_student_id,
+        'camp_id', target_camp,
+        'status', 'enrolled',
+        'created_at', now(),
+        'leave_dates', '[]'::jsonb
+      )
+    );
+
+  else
+    return jsonb_build_object('success', false, 'code', 'LOCKED', 'message', '未知操作');
+  end if;
+end $$;
+
 -- ═══ v4：忘記密碼（學號 + 主要聯絡人電話）══════════════════
 -- 注意：失敗時用 return 而非 raise，這樣失敗計次才不會隨交易一起被回滾。
 drop function if exists camp_reset_student_password(text, text, text);
@@ -879,6 +1023,8 @@ revoke all on function camp_teacher_check(text, text) from public, anon, authent
 revoke all on function camp_random_pin() from public, anon, authenticated;
 grant execute on function camp_norm_name(text) to anon, authenticated;
 grant execute on function camp_admin_delete_camp(text, text) to anon, authenticated;
+grant execute on function camp_admin_promote_waitlist(text, text) to anon, authenticated;
+grant execute on function camp_admin_manage_registration(text, text, text, text, text, text, text, boolean) to anon, authenticated;
 
 revoke all on table camp_student_profiles from anon, authenticated;
 revoke all on table camp_system_settings from anon, authenticated;
