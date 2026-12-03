@@ -77,6 +77,21 @@ describe('render smoke', () => {
     expect(html.indexOf('沿虛線剪下')).toBeLessThan(html.indexOf('家長簽收回條'))
     expect(html).toContain('A5 對半裁切參考線')
     expect(html).toContain('notice-a5')
+    expect(html).toContain('模式 A：依班級整批列印')
+    expect(html).toContain('模式 B：指定學生列印')
+  })
+  it('通知單：指定學生模式可預選並顯示勾選計數', () => {
+    const html = wrap(<R3Notice students={[s1, s2]} camps={[camp]} regs={regs.slice(0, 1)} profiles={[]} initialStudentIds={['10101']} />)
+    expect(html).toContain('目前勾選 1 位')
+    expect(html).toContain('王小明')
+    expect(html).toContain('aria-selected="true"')
+  })
+  it('後台名單管理：有 onPrintNotice 時可渲染（名單預設收合）', () => {
+    const adminEnroll = async () => ({ ok: true as const, action: 'enroll' as const })
+    const html = wrap(<CampList students={[s1, s2]} camps={[camp]} regs={regs} onNew={() => {}} onEdit={() => {}} onDelete={() => {}}
+      onAutoAssign={() => {}} onSetSubClass={() => {}} onPromote={noop} onDuplicate={() => {}} teacherPins={{}}
+      onAdminCancel={noop} onAdminForceEnroll={adminEnroll} onPrintNotice={() => {}} />)
+    expect(html).toContain('名單管理')
   })
   it('聯絡人頁：電話格式提示與「清空所有聯絡人」按鈕', () => {
     const html = wrap(<ContactsPage student={s1} sessionPassword="" onSave={async () => ({ success: true } as any)}

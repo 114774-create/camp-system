@@ -38,9 +38,15 @@ function AppInner() {
   // 以「正規化姓名」為鍵（學號每年會變）；studentId 是目前學號，用來查報名紀錄
   const [sessions, setSessions] = useState<StudentSession[]>([])
   const [activeName, setActiveName] = useState<string | null>(null)
+  /** 名單管理「印通知單」一鍵帶入的學號（僅用一次） */
+  const [noticePrefillIds, setNoticePrefillIds] = useState<string[] | undefined>()
   const studentSessionPassword = sessions.find(s => s.name === activeName)?.password ?? ''
 
-  const requestTab = (next: Tab) => { setTab(next); setEditing(null) }
+  const requestTab = (next: Tab) => {
+    setTab(next)
+    setEditing(null)
+    if (next !== 'r3') setNoticePrefillIds(undefined)
+  }
   const showAdminGate = ADMIN_TABS.includes(tab) && !isAdminAuthenticated
   const rp = { students: d.students, camps: d.camps, regs: d.regs, profiles: d.profiles }
   const student = activeName ? d.students.find(s => normName(s.name) === activeName) : undefined
@@ -182,6 +188,11 @@ function AppInner() {
               onAdminCancel={d.adminCancelOne}
               onAdminForceEnroll={d.adminForceEnroll}
               onAdminTransfer={d.adminTransfer}
+              onPrintNotice={studentId => {
+                setNoticePrefillIds([studentId])
+                setTab('r3')
+                setEditing(null)
+              }}
             />)}
 
         {!showAdminGate && tab === 'students' && (
@@ -206,7 +217,13 @@ function AppInner() {
 
         {!showAdminGate && tab === 'r1' && <R1Attendance {...rp} />}
         {!showAdminGate && tab === 'r2' && <R2Master {...rp} />}
-        {!showAdminGate && tab === 'r3' && <R3Notice {...rp} />}
+        {!showAdminGate && tab === 'r3' && (
+          <R3Notice
+            {...rp}
+            initialStudentIds={noticePrefillIds}
+            onInitialConsumed={() => setNoticePrefillIds(undefined)}
+          />
+        )}
       </AppShell>
     </>
   )

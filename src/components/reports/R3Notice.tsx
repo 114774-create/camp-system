@@ -1,8 +1,10 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { Check, Printer } from 'lucide-react'
 import { Camp, Locale, Registration, Student } from '../../types'
 import { ReportProps, byCampSchedule, byClassNo, campLabel, contactOf, enrolledJoin, sortCampsBySchedule } from '../../lib/report'
 import { md } from '../../lib/validate'
 import { normName } from '../../lib/name'
+import { filterStudents } from '../../lib/adminReg'
 import { useI18n } from '../../lib/I18nContext'
 import { displayStudentName } from '../../lib/maskName'
 
@@ -14,6 +16,16 @@ type NoticeSlot = { student: Student; mine: NoticeRow[]; fullA4: boolean }
 type NoticePage =
   | { kind: 'a5'; slots: NoticeSlot[] }
   | { kind: 'a4'; slot: NoticeSlot }
+
+type PrintMode = 'batch' | 'pick'
+type BatchBy = 'class' | 'camp'
+
+export type R3NoticeProps = ReportProps & {
+  /** 從名單管理一鍵跳轉時預勾選的學號 */
+  initialStudentIds?: string[]
+  /** 預選套用後回呼（父層可清掉 prefill，避免重複套用） */
+  onInitialConsumed?: () => void
+}
 
 function packNoticePages(slots: NoticeSlot[]): NoticePage[] {
   const pages: NoticePage[] = []
@@ -122,18 +134,59 @@ function A5MidCut({ en }: { en: boolean }) {
   )
 }
 
-export default function R3Notice(p: ReportProps) {
+export default function R3Notice(p: R3NoticeProps) {
   const { locale } = useI18n()
   const en = locale === 'en'
   const camps = useMemo(() => sortCampsBySchedule(p.camps), [p.camps])
-  const [by, setBy] = useState<'class' | 'camp'>('class')
-  const [key, setKey] = useState('101')
+  const [mode, setMode] = useState<PrintMode>(() => (p.initialStudentIds?.length ? 'pick' : 'batch'))
+  const [by, setBy] = useState<BatchBy>('class')
+  const [key, setKey] = useState('all')
+  const [pickQ, setPickQ] = useState('')
+  const [pickedIds, setPickedIds] = useState<string[]>(() => p.initialStudentIds ?? [])
+
+  useEffect(() => {
+    if (!p.initialStudentIds?.length) return
+    setMode('pick')
+    setPickedIds(p.initialStudentIds)
+    p.onInitialConsumed?.()
+    // 僅在父層帶入新的學號清單時套用一次
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [p.initialStudentIds])
+
   const all = useMemo(
     () => camps.flatMap(c => enrolledJoin(c.id, { students: p.students, regs: p.regs }).map(x => ({ ...x, c }))),
     [camps, p.students, p.regs],
   )
-  const pick = by === 'class' ? all.filter(x => x.s.classCode === key) : all.filter(x => x.c.id === key)
-  const stus = [...new Map(pick.map(x => [normName(x.s.name), x.s])).values()].sort(byClassNo)
+
+  /** 所有已錄取學生（去重、依班級座號） */
+  const enrolledStudents = useMemo(() => {
+    const map = new Map<string, Student>()
+    for (const x of all) {
+      if (!map.has(x.s.student_id)) map.set(x.s.student_id, x.s)
+    }
+    return [...map.values()].sort(byClassNo)
+  }, [all])
+
+  const pickFiltered = useMemo(
+    () => filterStudents(enrolledStudents, pickQ),
+    [enrolledStudents, pickQ],
+  )
+
+  const classOptions = useMemo(() => {
+    const set = new Set(enrolledStudents.map(s => s.classCode))
+    return [...set].sort((a, b) => +a - +b)
+  }, [enrolledStudents])
+
+  const stus = useMemo(() => {
+    if (mode === 'pick') {
+      const set = new Set(pickedIds)
+      return enrolledStudents.filter(s => set.has(s.student_id))
+    }
+    const pick = by === 'class'
+      ? (key === 'all' ? all : all.filter(x => x.s.classCode === key))
+      : all.filter(x => x.c.id === key)
+    return [...new Map(pick.map(x => [x.s.student_id, x.s])).values()].sort(byClassNo)
+  }, [mode, pickedIds, enrolledStudents, by, key, all])
 
   const slots: NoticeSlot[] = stus.map(s => {
     const mine = all
@@ -144,20 +197,116 @@ export default function R3Notice(p: ReportProps) {
   const pages = packNoticePages(slots)
   const term = camps[0]?.term ?? p.camps[0]?.term ?? ''
 
+  const togglePick = (id: string) => {
+    setPickedIds(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id])
+  }
+  const selectAllFiltered = () => {
+    setPickedIds(prev => {
+      const set = new Set(prev)
+      for (const s of pickFiltered) set.add(s.student_id)
+      return [...set]
+    })
+  }
+  const clearPicked = () => setPickedIds([])
+
   return (
     <div>
-      <div className="no-print flex gap-2 mb-3">
-        <select value={by} onChange={e => { setBy(e.target.value as 'class' | 'camp'); setKey(e.target.value === 'class' ? '101' : camps[0]?.id ?? '') }}>
-          <option value="class">{en ? 'By class' : '依原班級'}</option>
-          <option value="camp">{en ? 'By camp' : '依營隊班別'}</option>
-        </select>
-        <select value={key} onChange={e => setKey(e.target.value)}>
-          {by === 'class'
-            ? [101, 201, 301, 401, 501, 601].map(c => <option key={c} value={c}>{c}</option>)
-            : camps.map(c => <option key={c.id} value={c.id}>{campLabel(c, locale)}</option>)}
-        </select>
+      <div className="no-print mb-4 grid gap-3 rounded-2xl border border-slate-200 bg-white p-3 sm:p-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-700">
+            <Printer className="h-4 w-4" aria-hidden />
+            {en ? 'Print mode' : '列印模式'}
+          </span>
+          <div className="flex flex-wrap gap-2" role="group" aria-label={en ? 'Print mode' : '列印模式'}>
+            <button type="button"
+              className={`rounded-xl px-3 py-1.5 text-sm font-semibold ${mode === 'batch' ? 'bg-sky-600 text-white' : 'border border-slate-200 bg-slate-50 text-slate-700'}`}
+              onClick={() => setMode('batch')}>
+              {en ? 'A · By class / camp' : '模式 A：依班級整批列印'}
+            </button>
+            <button type="button"
+              className={`rounded-xl px-3 py-1.5 text-sm font-semibold ${mode === 'pick' ? 'bg-orange-500 text-white' : 'border border-slate-200 bg-slate-50 text-slate-700'}`}
+              onClick={() => setMode('pick')}>
+              {en ? 'B · Selected students' : '模式 B：指定學生列印'}
+            </button>
+          </div>
+        </div>
+
+        {mode === 'batch' ? (
+          <div className="flex flex-wrap gap-2">
+            <select className="input-field !w-auto" value={by}
+              onChange={e => {
+                const next = e.target.value as BatchBy
+                setBy(next)
+                setKey(next === 'class' ? 'all' : camps[0]?.id ?? '')
+              }}>
+              <option value="class">{en ? 'By class' : '依原班級'}</option>
+              <option value="camp">{en ? 'By camp' : '依營隊班別'}</option>
+            </select>
+            <select className="input-field !w-auto" value={key} onChange={e => setKey(e.target.value)}>
+              {by === 'class'
+                ? (
+                  <>
+                    <option value="all">{en ? 'Whole school' : '全校'}</option>
+                    {(classOptions.length ? classOptions : ['101', '201', '301', '401', '501', '601']).map(c => (
+                      <option key={c} value={c}>{c}</option>
+                    ))}
+                  </>
+                )
+                : camps.map(c => <option key={c.id} value={c.id}>{campLabel(c, locale)}</option>)}
+            </select>
+            <p className="self-center text-sm text-slate-500">
+              {en ? `${stus.length} student(s) to print` : `將列印 ${stus.length} 位學生`}
+            </p>
+          </div>
+        ) : (
+          <div className="grid gap-2">
+            <label className="grid gap-1.5 text-sm font-medium">
+              {en ? 'Search enrolled students' : '搜尋已錄取學生（學號或姓名）'}
+              <input className="input-field max-w-md" value={pickQ} onChange={e => setPickQ(e.target.value)}
+                placeholder={en ? 'e.g. 30101 or 賴柏辰' : '例如 30101 或 賴柏辰'} />
+            </label>
+            <div className="flex flex-wrap items-center gap-2">
+              <button type="button" className="btn-ghost !py-1.5 !text-xs" onClick={selectAllFiltered}>
+                {en ? 'Select all (filtered)' : '全選（目前篩選）'}
+              </button>
+              <button type="button" className="btn-ghost !py-1.5 !text-xs" onClick={clearPicked}>
+                {en ? 'Clear selection' : '清除勾選'}
+              </button>
+              <span className="text-sm font-semibold text-orange-700">
+                {en ? `Selected: ${pickedIds.length}` : `目前勾選 ${pickedIds.length} 位`}
+              </span>
+            </div>
+            <ul className="max-h-56 overflow-y-auto rounded-xl border border-slate-200 bg-slate-50/80 p-1"
+              role="listbox" aria-multiselectable aria-label={en ? 'Enrolled students' : '已錄取學生'}>
+              {pickFiltered.length === 0 ? (
+                <li className="px-3 py-4 text-center text-sm text-slate-500">{en ? 'No match' : '查無符合學生'}</li>
+              ) : pickFiltered.map(s => {
+                const selected = pickedIds.includes(s.student_id)
+                return (
+                  <li key={s.student_id} role="option" aria-selected={selected}>
+                    <button type="button"
+                      className={`flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-sm font-medium transition ${
+                        selected ? 'bg-sky-600 text-white shadow-sm' : 'text-slate-700 hover:bg-white'
+                      }`}
+                      onClick={() => togglePick(s.student_id)}>
+                      <span>{s.classCode}-{s.no} {s.name}（{s.student_id}）</span>
+                      {selected && <Check className="h-4 w-4 shrink-0" aria-hidden />}
+                    </button>
+                  </li>
+                )
+              })}
+            </ul>
+          </div>
+        )}
       </div>
-      {pages.map((pg, i) => {
+
+      {pages.length === 0 ? (
+        <p className="no-print rounded-xl border border-dashed border-slate-200 bg-slate-50 px-4 py-8 text-center text-sm text-slate-500">
+          {mode === 'pick'
+            ? (en ? 'Select one or more students to preview notices.' : '請勾選至少一位學生以預覽通知單。')
+            : (en ? 'No enrolled students in this range.' : '此範圍目前沒有已錄取學生。')}
+        </p>
+      ) : pages.map((pg, i) => {
         if (pg.kind === 'a4') {
           return (
             <div key={i} className="pg pg-a4-full">

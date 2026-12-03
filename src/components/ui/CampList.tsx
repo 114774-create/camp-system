@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react'
-import { ArrowLeftRight, ArrowUpCircle, ChevronDown, ChevronUp, Copy, Hourglass, KeyRound, Layers, ListChecks, Pencil, Plus, Trash2, UserMinus, UserPlus, Users, Wand2 } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { ArrowLeftRight, ArrowUpCircle, Check, ChevronDown, ChevronUp, Copy, Hourglass, KeyRound, Layers, ListChecks, Pencil, Plus, Printer, Trash2, UserMinus, UserPlus, Users, Wand2 } from 'lucide-react'
 import { AdminManageRegResult, Camp, Registration, Student } from '../../types'
 import { campLabel, enrolledJoin, sortCampsBySchedule } from '../../lib/report'
 import { filterStudents, transferTargets } from '../../lib/adminReg'
@@ -26,6 +26,8 @@ export interface CampListProps {
   onDuplicate: (c: Camp) => void
   /** camp_id → 教師點名 PIN */
   teacherPins: Record<string, string>
+  /** 跳轉報名通知單並預選該生 */
+  onPrintNotice?: (studentId: string) => void
 }
 
 function capacityTone(n: number, max: number) {
@@ -52,6 +54,23 @@ export default function CampList(p: CampListProps) {
 
   const camps = sortCampsBySchedule(p.camps)
   const filtered = useMemo(() => filterStudents(p.students, q), [p.students, q])
+
+  /** 搜尋結果只剩 1 人，或目前選取已不在清單中 → 自動預選 */
+  useEffect(() => {
+    if (!enrollModal) return
+    if (!filtered.length) {
+      if (pickedId) setPickedId('')
+      return
+    }
+    if (filtered.length === 1) {
+      const only = filtered[0]!.student_id
+      if (pickedId !== only) setPickedId(only)
+      return
+    }
+    if (pickedId && !filtered.some(s => s.student_id === pickedId)) {
+      setPickedId(filtered[0]!.student_id)
+    }
+  }, [enrollModal, filtered, pickedId])
 
   const flash = (ok: boolean, msg: string) => { setWok(ok); setWmsg(msg) }
 
@@ -217,6 +236,14 @@ export default function CampList(p: CampListProps) {
                                   <span className="ml-2 text-xs text-slate-400">{new Date(r.created_at).toLocaleString(en ? 'en-US' : 'zh-TW', { hour12: false })}</span>
                                 </span>
                                 <div className="flex flex-wrap gap-2">
+                                  {p.onPrintNotice && (
+                                    <button type="button" title={en ? 'Print enrollment notice' : '印通知單'}
+                                      aria-label={`${en ? 'Print notice for' : '印通知單'} ${who}`}
+                                      className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-sm font-semibold text-emerald-700"
+                                      onClick={() => p.onPrintNotice?.(s.student_id)}>
+                                      <Printer className="h-4 w-4" aria-hidden />{en ? 'Notice' : '🖨️ 印通知單'}
+                                    </button>
+                                  )}
                                   {p.onAdminTransfer && (
                                     <button type="button"
                                       className="inline-flex items-center gap-1.5 rounded-xl border border-sky-200 bg-sky-50 px-3 py-1.5 text-sm font-semibold text-sky-700"
@@ -308,15 +335,31 @@ export default function CampList(p: CampListProps) {
             </p>
             <label className="mt-3 grid gap-1.5 text-sm font-medium">
               {en ? 'Search by ID or name' : '依學號或姓名搜尋'}
-              <input className="input-field" value={q} onChange={e => { setQ(e.target.value); setPickedId('') }}
+              <input className="input-field" value={q} onChange={e => setQ(e.target.value)}
                 placeholder={en ? 'e.g. 10101 or 王小明' : '例如 10101 或 王小明'} autoFocus />
             </label>
-            <select className="input-field mt-2" size={8} value={pickedId} onChange={e => setPickedId(e.target.value)}
-              aria-label={en ? 'Student list' : '學生名單'}>
-              {filtered.map(s => (
-                <option key={s.student_id} value={s.student_id}>{s.classCode}-{s.no} {s.name}（{s.student_id}）</option>
-              ))}
-            </select>
+            <ul className="mt-2 max-h-56 overflow-y-auto rounded-xl border border-slate-200 bg-slate-50/80 p-1"
+              role="listbox" aria-label={en ? 'Student list' : '學生名單'}>
+              {filtered.length === 0 ? (
+                <li className="px-3 py-4 text-center text-sm text-slate-500">{en ? 'No match' : '查無符合學生'}</li>
+              ) : filtered.map(s => {
+                const selected = pickedId === s.student_id
+                return (
+                  <li key={s.student_id} role="option" aria-selected={selected}>
+                    <button type="button"
+                      className={`flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-sm font-medium transition ${
+                        selected
+                          ? 'bg-orange-500 text-white shadow-sm'
+                          : 'text-slate-700 hover:bg-white'
+                      }`}
+                      onClick={() => setPickedId(s.student_id)}>
+                      <span>{s.classCode}-{s.no} {s.name}（{s.student_id}）</span>
+                      {selected && <Check className="h-4 w-4 shrink-0" aria-hidden />}
+                    </button>
+                  </li>
+                )
+              })}
+            </ul>
             <div className="mt-4 flex flex-wrap justify-end gap-2">
               <button type="button" className="btn-ghost" disabled={busy} onClick={() => setEnrollModal(null)}>{en ? 'Cancel' : '取消'}</button>
               <button type="button" className="btn-primary" disabled={busy || !pickedId} onClick={() => void runEnroll(false)}>
