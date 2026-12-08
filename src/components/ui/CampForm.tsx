@@ -189,7 +189,16 @@ export default function CampForm({ initial, onSave, onCancel }: CampFormProps) {
         )}
       </StepCard>
 
-      <StepCard step={4} title={locale === 'en' ? 'Advanced rules' : '進階規則（分班、共容）'}>
+      <StepCard step={4} title={locale === 'en' ? 'Public visibility' : '前台顯示設定'}>
+        <label className={`flex items-start gap-3 rounded-xl border px-3 py-3 text-sm ${c.is_hidden ? 'border-rose-300 bg-rose-50 font-semibold text-rose-800' : 'border-slate-200 bg-slate-50/60'}`}>
+          <input type="checkbox" className="mt-0.5 accent-rose-600" aria-label={t('camp.hideLabel')}
+            checked={c.is_hidden === true} onChange={e => set('is_hidden', e.target.checked)} />
+          <span>{t('camp.hideLabel')}</span>
+        </label>
+        <Helper>{t('camp.hideHelp')}</Helper>
+      </StepCard>
+
+      <StepCard step={5} title={locale === 'en' ? 'Advanced rules' : '進階規則（分班、共容）'}>
         <label className="flex items-start gap-3 rounded-xl border border-amber-100 bg-amber-50/40 px-3 py-3 text-sm">
           <input type="checkbox" className="mt-0.5 accent-orange-500" checked={c.ignore_time_conflict} onChange={e => set('ignore_time_conflict', e.target.checked)} />
           <span>{locale === 'en' ? 'Allow concurrent with overlapping camps' : '允許與同時段營隊同時參加'}</span>

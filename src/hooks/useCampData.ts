@@ -11,6 +11,7 @@ import { emptyProfileView, readAdminToken } from '../lib/auth'
 import type { BindSiblingResult, ResetPasswordResult } from '../types'
 import { DUPLICATE_NAME_MESSAGE, findDuplicateNames, normName } from '../lib/name'
 import { sortCampsBySchedule } from '../lib/report'
+import { isCampHidden, isCampPast } from '../lib/campArchive'
 
 const repo = getRepo()
 
@@ -148,6 +149,9 @@ export function useCampData() {
   }
 
   const enroll = async (student: Student, camp: Camp): Promise<VResult> => {
+    // 第二道防線：前台已不顯示隱藏／過期營隊，這裡再擋一次（例如舊分頁沒重新整理）
+    if (isCampHidden(camp)) return { ok: false, code: 'LOCKED', message: '此營隊目前未開放報名' }
+    if (isCampPast(camp)) return { ok: false, code: 'LOCKED', message: '此營隊已結束，無法報名' }
     const profile = getProfile(student.student_id)
     const v = validateRegistration(student, camp, camp.dates[0], regs, camps, { profile, settings })
     if (!v.ok) return v
@@ -177,6 +181,8 @@ export function useCampData() {
 
   const cancel = async (id: string): Promise<VResult> => {
     const r = regs.find(x => x.id === id)
+    const rc = r ? camps.find(c => c.id === r.camp_id) : undefined
+    if (rc && isCampPast(rc)) return { ok: false, code: 'LOCKED', message: '營隊已結束，歷史紀錄無法取消或異動' }
     if (!canCancelOrEnroll(settings, undefined, r ? camps.find(c => c.id === r.camp_id) : null)) {
       return { ok: false, code: 'WINDOW', message: '報名已截止' }
     }
@@ -205,6 +211,7 @@ export function useCampData() {
     if (!r || r.status !== 'enrolled') return { ok: false, code: 'DUP', message: '找不到報名紀錄' }
     const camp = camps.find(c => c.id === r.camp_id)
     if (!camp) return { ok: false, code: 'DUP', message: '找不到營隊' }
+    if (isCampPast(camp)) return { ok: false, code: 'LOCKED', message: '營隊已結束，歷史紀錄無法取消或異動' }
     if (!canRequestLeave(camp)) {
       return {
         ok: false,

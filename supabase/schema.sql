@@ -28,6 +28,8 @@ create table if not exists camp_registrations (
 
 -- ─── v4：教師點名 PIN（營隊資料表為公開可讀，PIN 欄位以欄位層級權限隱藏，見檔尾）───
 alter table camp_camps add column if not exists teacher_pin text;
+-- 前台隱藏／下架：true＝家長前台看不到、不能報名（後台與既有報名紀錄保留）。前端實際讀取的是 data->>'is_hidden'（anon 只能讀 id、data 兩欄），此欄位由 camp_admin_save_camp 同步，供後台／SQL 查詢使用
+alter table camp_camps add column if not exists is_hidden boolean not null default false;
 alter table camp_camps add column if not exists teacher_pin_failed int not null default 0;
 alter table camp_camps add column if not exists teacher_pin_locked_until timestamptz;
 alter table camp_camps drop constraint if exists camp_camps_teacher_pin_check;
@@ -482,11 +484,12 @@ begin
   if p_teacher_pin is not null and p_teacher_pin !~ '^[0-9]{4}$' then
     raise exception 'INVALID_PIN';
   end if;
-  insert into camp_camps (id, data, teacher_pin)
-  values (cid, p_camp - 'teacher_pin', coalesce(p_teacher_pin, camp_random_pin()))
+  insert into camp_camps (id, data, teacher_pin, is_hidden)
+  values (cid, p_camp - 'teacher_pin', coalesce(p_teacher_pin, camp_random_pin()), coalesce((p_camp->>'is_hidden')::boolean, false))
   on conflict (id) do update
     set data = excluded.data,
-        teacher_pin = coalesce(p_teacher_pin, camp_camps.teacher_pin, camp_random_pin());
+        teacher_pin = coalesce(p_teacher_pin, camp_camps.teacher_pin, camp_random_pin()),
+        is_hidden = excluded.is_hidden;
   select teacher_pin into pin from camp_camps where id = cid;
   return jsonb_build_object('success', true, 'id', cid, 'teacher_pin', pin);
 end $$;

@@ -7,7 +7,7 @@ import { useNow } from '../../hooks/useCountdown'
 import { PublicSettings } from '../../types'
 
 const STUDENT_TABS: Tab[] = ['front', 'status', 'profile']
-const ADMIN_TABS: Tab[] = ['camps', 'students', 'settings', 'attendance', 'r1', 'r2', 'r3']
+const ADMIN_TABS: Tab[] = ['camps', 'history', 'students', 'settings', 'attendance', 'r1', 'r2', 'r3']
 
 export default function AppShell({
   tab, onTab, children, settings, camps, isAdminAuthenticated, onAdminLogout, studentLoggedIn,
@@ -132,6 +132,9 @@ export default function AppShell({
               <button type="button" onClick={() => go('camps')} className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-2 text-xs font-semibold sm:text-sm ${tab === 'camps' ? 'bg-sky-600 text-white' : 'text-slate-600 hover:bg-sky-50'}`}>
                 <Settings2 className="h-4 w-4" aria-hidden />
                 {t('nav.camps')}
+              </button>
+              <button type="button" onClick={() => go('history')} className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-2 text-xs font-semibold sm:text-sm ${tab === 'history' ? 'bg-sky-600 text-white' : 'text-slate-600 hover:bg-sky-50'}`}>
+                {t('nav.history')}
               </button>
               <button type="button" onClick={() => go('students')} className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-2 text-xs font-semibold sm:text-sm ${tab === 'students' ? 'bg-sky-600 text-white' : 'text-slate-600 hover:bg-sky-50'}`}>
                 <Users className="h-4 w-4" aria-hidden />

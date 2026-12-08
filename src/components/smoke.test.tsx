@@ -1,5 +1,5 @@
 // 渲染冒煙測試：確保三個學生分頁、後台候補面板在含候補資料時能正常繪出
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi, beforeAll, afterAll } from 'vitest'
 import { renderToString } from 'react-dom/server'
 import { Camp, Registration, Student } from '../types'
 import { I18nProvider } from '../lib/I18nContext'
@@ -30,6 +30,10 @@ const regs: Registration[] = [
 ]
 const wrap = (el: JSX.Element) => renderToString(<I18nProvider>{el}</I18nProvider>)
 const noop = async () => ({ ok: true as const })
+
+// 測試營隊的日期是 2026/07；固定「現在」為 2026/06/01（台灣時間），否則會被「過期自動歸檔」判為歷史營隊而不顯示
+beforeAll(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-06-01T00:00:00+08:00')) })
+afterAll(() => { vi.useRealTimers() })
 
 describe('render smoke', () => {
   it('前台首頁：有教學、營隊清單顯示「額滿，排入候補」，且不含修改密碼欄位', () => {
@@ -198,5 +202,32 @@ describe('render smoke', () => {
   it('忘記密碼面板：新密碼為選填，留空＝重設為預設密碼', () => {
     const h = wrap(<ForgotPasswordPanel onReset={async () => ({ success: true, message: '' })} />)
     expect(h).toContain('新密碼（選填）'); expect(h).toContain('留空＝重設回預設密碼')
+  })
+})
+
+describe('隱藏／歷史營隊', () => {
+  const hidden = { ...camp, id: 'h', name: '隱藏營', is_hidden: true } as Camp
+  it('前台不列出被隱藏的營隊，但「我的報名狀態」仍保留該營隊的報名紀錄', () => {
+    const front = wrap(<FrontPage students={[s1]} camps={[camp, hidden]} regs={[]} settings={null} loggedInStudentId="10101"
+      getProfile={() => emptyProfileView('王小明')} onLogin={async () => ({ ok: true as const })} onLogout={() => {}} onEnroll={noop} onResetPassword={async () => ({ success: true, message: '' })} />)
+    expect(front).toContain('桌遊營'); expect(front).not.toContain('隱藏營')
+    const status = wrap(<StatusPage student={s1} camps={[hidden]} regs={[{ ...regs[0]!, camp_id: 'h' }]} settings={null} onCancel={noop} onLeave={noop} />)
+    expect(status).toContain('隱藏營')
+  })
+  it('後台列表：被隱藏的營隊顯示「前台已隱藏」徽章；歷史模式為唯讀（無新增營隊）', () => {
+    const props = { students: [s1], regs: [], onNew: () => {}, onEdit: () => {}, onDelete: () => {}, onAutoAssign: () => {}, onSetSubClass: () => {}, onPromote: noop, onDuplicate: () => {}, teacherPins: {} }
+    expect(wrap(<CampList {...props} camps={[hidden]} />)).toContain('前台已隱藏')
+    expect(wrap(<CampList {...props} camps={[camp]} />)).not.toContain('前台已隱藏')
+    const hist = wrap(<CampList {...props} camps={[camp]} archived />)
+    expect(hist).toContain('歷史紀錄'); expect(hist).not.toContain('aria-label="new camp"')
+  })
+  it('過期營隊：前台不顯示；我的報名狀態移入「歷史參加紀錄」且沒有取消按鈕', () => {
+    vi.setSystemTime(new Date('2026-07-09T00:00:00+08:00'))   // 最後上課日 7/7 之後
+    try {
+      expect(wrap(<FrontPage students={[s1]} camps={[camp]} regs={[]} settings={null} loggedInStudentId="10101"
+        getProfile={() => emptyProfileView('王小明')} onLogin={async () => ({ ok: true as const })} onLogout={() => {}} onEnroll={noop} onResetPassword={async () => ({ success: true, message: '' })} />)).not.toContain('桌遊營')
+      const status = wrap(<StatusPage student={s1} camps={[camp]} regs={regs} settings={null} onCancel={noop} onLeave={noop} />)
+      expect(status).toContain('歷史參加紀錄'); expect(status).toContain('桌遊營'); expect(status).not.toContain('取消報名')
+    } finally { vi.setSystemTime(new Date('2026-06-01T00:00:00+08:00')) }
   })
 })

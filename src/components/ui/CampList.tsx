@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { ArrowLeftRight, ArrowUpCircle, Check, ChevronDown, ChevronUp, Copy, Hourglass, KeyRound, Layers, ListChecks, Pencil, Plus, Printer, Trash2, UserMinus, UserPlus, Users, Wand2 } from 'lucide-react'
 import { AdminManageRegResult, Camp, Registration, Student } from '../../types'
 import { campLabel, enrolledJoin, sortCampsBySchedule } from '../../lib/report'
+import { isCampHidden } from '../../lib/campArchive'
 import { filterStudents, transferTargets } from '../../lib/adminReg'
 import { useI18n } from '../../lib/I18nContext'
 import { canPromote, waitlistOf } from '../../lib/waitlist'
@@ -28,6 +29,8 @@ export interface CampListProps {
   teacherPins: Record<string, string>
   /** 跳轉報名通知單並預選該生 */
   onPrintNotice?: (studentId: string) => void
+  /** 歷史紀錄模式：傳入的是已過期營隊。唯讀（不可新增／補報／換場次／退選／分班／遞補），只供查閱與印通知單；排序為最近結束的在最前 */
+  archived?: boolean
 }
 
 function capacityTone(n: number, max: number) {
@@ -52,7 +55,8 @@ export default function CampList(p: CampListProps) {
   const [toCampId, setToCampId] = useState('')
   const [busy, setBusy] = useState(false)
 
-  const camps = sortCampsBySchedule(p.camps)
+  const archived = !!p.archived
+  const camps = archived ? sortCampsBySchedule(p.camps).reverse() : sortCampsBySchedule(p.camps)
   const filtered = useMemo(() => filterStudents(p.students, q), [p.students, q])
 
   /** 搜尋結果只剩 1 人，或目前選取已不在清單中 → 自動預選 */
@@ -139,13 +143,20 @@ export default function CampList(p: CampListProps) {
     <div className="grid gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="section-title">{t('nav.camps')}</h2>
+          <h2 className="section-title">{archived ? t('nav.history') : t('nav.camps')}</h2>
+          {archived && <p className="mt-1 text-sm text-slate-500">{t('history.desc')}</p>}
         </div>
-        <button type="button" onClick={p.onNew} className="btn-primary" aria-label="new camp">
-          <Plus className="h-4 w-4" />
-          {en ? 'New camp' : '新增營隊'}
-        </button>
+        {!archived && (
+          <button type="button" onClick={p.onNew} className="btn-primary" aria-label="new camp">
+            <Plus className="h-4 w-4" />
+            {en ? 'New camp' : '新增營隊'}
+          </button>
+        )}
       </div>
+      {archived && <p role="note" className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">{t('history.readonlyNote')}</p>}
+      {archived && camps.length === 0 && (
+        <div className="rounded-2xl border border-dashed border-slate-200 bg-white/60 px-4 py-10 text-center text-slate-500">{t('history.empty')}</div>
+      )}
 
       <Notice msg={wmsg} ok={wok} onClose={() => setWmsg('')} />
       <div className="grid gap-3">
@@ -168,7 +179,13 @@ export default function CampList(p: CampListProps) {
                       <span className="badge-pill bg-violet-50 text-violet-700"><Layers className="h-3 w-3" />{en ? 'Sub-classes' : '需分班'}</span>
                     )}
                   </div>
-                  <h3 className="font-display text-lg font-bold">{campLabel(c, locale)}</h3>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="font-display text-lg font-bold">{campLabel(c, locale)}</h3>
+                    {isCampHidden(c) && (
+                      <span className="badge-pill border border-rose-300 bg-rose-100 font-bold text-rose-700" role="status">{t('camp.hiddenBadge')}</span>
+                    )}
+                    {archived && <span className="badge-pill bg-slate-200 text-slate-700">{t('history.ended')}</span>}
+                  </div>
                   <p className="mt-1 text-sm text-slate-500">{c.dates.join('、')} · {c.start_time}-{c.end_time}</p>
                   {p.teacherPins[c.id] && (
                     <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-500">
@@ -210,7 +227,7 @@ export default function CampList(p: CampListProps) {
                   </button>
                   {openRoster[c.id] && (
                     <div className="mt-2 rounded-2xl border border-slate-200 bg-slate-50/60 p-3">
-                      {p.onAdminForceEnroll && (
+                      {!archived && p.onAdminForceEnroll && (
                         <div className="mb-3">
                           <button type="button"
                             className="inline-flex items-center gap-1.5 rounded-xl bg-orange-500 px-3 py-1.5 text-sm font-semibold text-white hover:bg-orange-600"
@@ -244,7 +261,7 @@ export default function CampList(p: CampListProps) {
                                       <Printer className="h-4 w-4" aria-hidden />{en ? 'Notice' : '🖨️ 印通知單'}
                                     </button>
                                   )}
-                                  {p.onAdminTransfer && (
+                                  {!archived && p.onAdminTransfer && (
                                     <button type="button"
                                       className="inline-flex items-center gap-1.5 rounded-xl border border-sky-200 bg-sky-50 px-3 py-1.5 text-sm font-semibold text-sky-700"
                                       onClick={() => {
@@ -255,11 +272,11 @@ export default function CampList(p: CampListProps) {
                                       <ArrowLeftRight className="h-4 w-4" aria-hidden />{en ? 'Transfer' : '🔄 換場次'}
                                     </button>
                                   )}
-                                  <button type="button" aria-label={`${en ? 'Force drop' : '強制退選'} ${who}`}
+                                  {!archived && <button type="button" aria-label={`${en ? 'Force drop' : '強制退選'} ${who}`}
                                     className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-sm font-semibold text-rose-600"
                                     onClick={() => removeFromCamp(r.id, who, c, wait.length, true)}>
                                     <Trash2 className="h-4 w-4" aria-hidden />{en ? 'Force drop' : '🗑️ 強制退選'}
-                                  </button>
+                                  </button>}
                                 </div>
                               </li>
                             )
@@ -275,7 +292,7 @@ export default function CampList(p: CampListProps) {
                 <div className="mt-4 rounded-2xl border border-sky-100 bg-sky-50/50 p-3">
                   <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                     <p className="text-sm font-semibold text-sky-800">{en ? 'Sub-class management' : '分班管理'}</p>
-                    <button type="button" onClick={() => p.onAutoAssign(c.id)} className="inline-flex items-center gap-1.5 rounded-xl bg-sky-600 px-3 py-1.5 text-sm font-semibold text-white">
+                    <button type="button" disabled={archived} onClick={() => p.onAutoAssign(c.id)} className="inline-flex items-center gap-1.5 rounded-xl bg-sky-600 px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-40">
                       <Wand2 className="h-3.5 w-3.5" />{en ? 'Auto-assign' : '依規則自動分班'}
                     </button>
                   </div>
@@ -283,7 +300,7 @@ export default function CampList(p: CampListProps) {
                     {list.map(({ r, s }) => (
                       <li key={r.id} className="flex flex-col gap-2 rounded-xl border border-white bg-white/90 px-3 py-2 sm:flex-row sm:items-center sm:justify-between">
                         <span className="text-sm font-medium">{s.classCode}-{s.no} {s.name}</span>
-                        <select className="input-field !w-auto !py-1.5" value={r.assigned_sub_class ?? ''} onChange={e => p.onSetSubClass(r.id, e.target.value)}>
+                        <select className="input-field !w-auto !py-1.5" disabled={archived} value={r.assigned_sub_class ?? ''} onChange={e => p.onSetSubClass(r.id, e.target.value)}>
                           <option value="">{en ? 'Unassigned' : '未分班'}</option>
                           {c.sub_classes.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}
                         </select>
@@ -302,12 +319,12 @@ export default function CampList(p: CampListProps) {
                         <li key={r.id} className="flex flex-col gap-2 rounded-xl border border-white bg-white/90 px-3 py-2 sm:flex-row sm:items-center sm:justify-between">
                           <span className="text-sm font-medium">#{i + 1}　{s ? `${s.classCode}-${s.no} ${s.name}` : r.student_name}<span className="ml-2 text-xs text-slate-400">{new Date(r.created_at).toLocaleString(en ? 'en-US' : 'zh-TW', { hour12: false })}</span></span>
                           <div className="flex flex-wrap gap-2">
-                          <button type="button" disabled={!seatOpen} title={!seatOpen ? t('admin.noSeat') : undefined}
+                          <button type="button" disabled={!seatOpen || archived} title={!seatOpen ? t('admin.noSeat') : undefined}
                             className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-40"
                             onClick={async () => { const v = await p.onPromote(r.id); flash(v.ok, v.ok ? t('admin.promoted') : v.message) }}>
                             <ArrowUpCircle className="h-4 w-4" aria-hidden />{t('admin.promote')}
                           </button>
-                          {p.onAdminCancel && (
+                          {!archived && p.onAdminCancel && (
                             <button type="button" aria-label={`${en ? 'Remove' : '移出候補'} ${s ? s.name : r.student_name}`}
                               className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-sm font-semibold text-rose-600"
                               onClick={() => removeFromCamp(r.id, s ? `${s.classCode}-${s.no} ${s.name}` : r.student_name, c, wait.length, false)}>

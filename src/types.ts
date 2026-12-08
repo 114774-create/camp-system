@@ -61,6 +61,11 @@ export interface Camp {
   registration_end_at?: string
   /** 教師點名簿 PIN（4 碼）。僅後台載入／儲存時存在；公開讀取的營隊資料絕不含此欄位 */
   teacher_pin?: string
+  /**
+   * 前台隱藏／下架：true＝家長在前台看不到、也不能報名，但後台與既有報名紀錄、三大報表完全保留。
+   * 缺少此欄位（舊資料）一律視為 false（顯示）。
+   */
+  is_hidden?: boolean
 }
 
 export type RegStatus = 'enrolled' | 'waitlisted' | 'cancelled'
@@ -96,7 +101,7 @@ export interface PublicSettings {
 export type SystemSettings = PublicSettings
 
 export type Locale = 'zh-TW' | 'en'
-export type Tab = 'front' | 'profile' | 'status' | 'camps' | 'students' | 'settings' | 'attendance' | 'r1' | 'r2' | 'r3'
+export type Tab = 'front' | 'profile' | 'status' | 'camps' | 'history' | 'students' | 'settings' | 'attendance' | 'r1' | 'r2' | 'r3'
 
 export type StudentLoginResult =
   | { success: true; emergency_contacts: EmergencyContact[]; is_locked: false; remaining_attempts: number }

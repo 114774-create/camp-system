@@ -8,6 +8,8 @@ import { parseRoute } from './lib/route'
 import { duplicateTemplate } from './lib/sessions'
 import { addSession, MAX_SESSIONS, nextActiveName, removeSession, StudentSession, updatePassword } from './lib/siblings'
 import { normName } from './lib/name'
+import { isCampPublic, partitionCamps } from './lib/campArchive'
+import { useTaipeiToday } from './hooks/useTaipeiToday'
 import AppShell from './components/ui/AppShell'
 import AlertBanner from './components/ui/AlertBanner'
 import SiblingBar from './components/ui/SiblingBar'
@@ -25,12 +27,13 @@ import R2Master from './components/reports/R2Master'
 import R3Notice from './components/reports/R3Notice'
 import TeacherRollCall from './components/teacher/TeacherRollCall'
 
-const ADMIN_TABS: Tab[] = ['camps', 'students', 'settings', 'attendance', 'r1', 'r2', 'r3']
+const ADMIN_TABS: Tab[] = ['camps', 'history', 'students', 'settings', 'attendance', 'r1', 'r2', 'r3']
 const STUDENT_TABS: Tab[] = ['front', 'status', 'profile']
 
 function AppInner() {
   const d = useCampData()
   const { t } = useI18n()
+  const today = useTaipeiToday()   // 台灣時間今天；跨日時重新渲染，過期營隊自動歸檔
   const [tab, setTab] = useState<Tab>('front')
   const [editing, setEditing] = useState<Camp | null | 'new'>(null)
   const [isAdminAuthenticated, setIsAdminAuthenticated] = useState(() => readAdminSession())
@@ -49,6 +52,10 @@ function AppInner() {
   }
   const showAdminGate = ADMIN_TABS.includes(tab) && !isAdminAuthenticated
   const rp = { students: d.students, camps: d.camps, regs: d.regs, profiles: d.profiles }
+  // 後台分流：「營隊與分班管理」只放尚未過期的營隊（含被隱藏者）；已過期的移入「歷史紀錄」。三大報表仍用全部營隊（rp）
+  const { active: activeCamps, history: historyCamps } = partitionCamps(d.camps, today)
+  // 頂部報名時間橫幅只參考「前台真正開放」的營隊（排除隱藏與已過期）
+  const publicCamps = d.camps.filter(c => isCampPublic(c, today))
   const student = activeName ? d.students.find(s => normName(s.name) === activeName) : undefined
   const loggedInStudentId = student?.student_id ?? null
   const siblingItems = sessions.map(s => {
@@ -89,7 +96,7 @@ function AppInner() {
         tab={tab}
         onTab={requestTab}
         settings={d.settings}
-        camps={d.camps}
+        camps={publicCamps}
         isAdminAuthenticated={isAdminAuthenticated}
         onAdminLogout={() => {
           writeAdminSession(false)
@@ -177,6 +184,7 @@ function AppInner() {
             />
           : <CampList
               {...rp}
+              camps={activeCamps}
               teacherPins={d.teacherPins}
               onNew={() => setEditing('new')}
               onEdit={c => setEditing({ ...c, teacher_pin: d.teacherPins[c.id] })}
@@ -188,6 +196,31 @@ function AppInner() {
               onAdminCancel={d.adminCancelOne}
               onAdminForceEnroll={d.adminForceEnroll}
               onAdminTransfer={d.adminTransfer}
+              onPrintNotice={studentId => {
+                setNoticePrefillIds([studentId])
+                setTab('r3')
+                setEditing(null)
+              }}
+            />)}
+
+        {!showAdminGate && tab === 'history' && (editing
+          ? <CampForm
+              initial={editing === 'new' ? null : editing}
+              onCancel={() => setEditing(null)}
+              onSave={async cs => { for (const c of cs) await d.saveCamp(c); setEditing(null) }}
+            />
+          : <CampList
+              {...rp}
+              camps={historyCamps}
+              archived
+              teacherPins={d.teacherPins}
+              onNew={() => setEditing('new')}
+              onEdit={c => setEditing({ ...c, teacher_pin: d.teacherPins[c.id] })}
+              onDuplicate={c => { setEditing(duplicateTemplate(c)); setTab('camps') }}
+              onDelete={d.deleteCamp}
+              onAutoAssign={d.autoAssign}
+              onSetSubClass={d.setSubClass}
+              onPromote={d.promoteWaitlist}
               onPrintNotice={studentId => {
                 setNoticePrefillIds([studentId])
                 setTab('r3')

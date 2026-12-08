@@ -9,6 +9,7 @@ import { enrolledCount, waitlistOf } from '../../lib/waitlist'
 import { useI18n } from '../../lib/I18nContext'
 import GuideCard from './GuideCard'
 import { normName } from '../../lib/name'
+import { isCampPublic } from '../../lib/campArchive'
 import RegistrationCountdown from './RegistrationCountdown'
 import { useNow } from '../../hooks/useCountdown'
 import { campWindow, formatTaipei } from '../../lib/time'
@@ -52,10 +53,13 @@ export default function FrontPage(p: FrontPageProps) {
   const myLive = revealed ? p.regs.filter(r => r.student_name === myKey) : []   // 以姓名過濾：升年級（學號改變）後仍看得到自己的紀錄
   const nEnrolled = myLive.filter(r => r.status === 'enrolled').length
   const nWait = myLive.filter(r => r.status === 'waitlisted').length
-  const camps = sortCampsBySchedule(p.camps)
+  // 衝堂／單日擇一檢核要看「全部」營隊（含被隱藏、已結束但學生仍有紀錄的）；畫面上只列出前台可報名的
+  const allCamps = sortCampsBySchedule(p.camps)
   // 同一個時鐘驅動倒數面板與所有按鈕：跨過截止時間的那一秒，按鈕自動鎖定（不必重新整理）
   const nowMs = useNow()
   const nowDate = new Date(nowMs)
+  // 前台「可報名營隊」：排除後台隱藏（is_hidden）與已過期（台灣時間今天 > 最後一天上課日）的營隊；跨過午夜自動更新
+  const camps = allCamps.filter(c => isCampPublic(c, nowDate))
   // 各營隊報名時間可能不同：只要還有任何一個營隊開放中就算開放；全部都關了才跳「已截止」提示
   const windowOpen = camps.length ? camps.some(c => canCancelOrEnroll(p.settings, nowDate, c)) : canCancelOrEnroll(p.settings, nowDate)
   const prevOpen = useRef(windowOpen)
@@ -165,9 +169,14 @@ export default function FrontPage(p: FrontPageProps) {
               {locale === 'en' ? 'Graduating Grade 6 students cannot enroll in summer camps.' : `${GRADUATE_MESSAGE}（夏令營採舊學年資料，其他類型的營隊仍可報名）。`}
             </p>
           )}
+          {camps.length === 0 && (
+            <p role="note" className="rounded-2xl border border-dashed border-amber-200 bg-white/60 px-4 py-8 text-center text-sm text-slate-500">
+              {locale === 'en' ? 'No camps are open for registration right now.' : '目前沒有開放報名的營隊。'}
+            </p>
+          )}
           <div className="grid gap-3 sm:grid-cols-2">
             {camps.map(c => {
-              const v = validateRegistration(stu, c, c.dates[0], p.regs, camps, { profile: profile ?? undefined, settings: p.settings, now: nowDate })
+              const v = validateRegistration(stu, c, c.dates[0], p.regs, allCamps, { profile: profile ?? undefined, settings: p.settings, now: nowDate })
               const b = buttonState(v)
               const campOpen = canCancelOrEnroll(p.settings, nowDate, c)   // 這個營隊自己的報名時間
               const cw = campWindow(c, p.settings)
